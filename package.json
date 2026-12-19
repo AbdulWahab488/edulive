@@ -7,7 +7,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
-    "test": "node --test test/api.test.js", "security-check": "node test/security-check.js && node test/pentest-round2.js"
+    "test": "node --test test/api.test.js",
+    "security-check": "node test/security-check.js && node test/pentest-round2.js"
   },
   "engines": {
     "node": ">=22"
@@ -18,6 +19,7 @@
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.8",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {

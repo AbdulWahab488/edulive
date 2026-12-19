@@ -6,6 +6,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { db, UPLOADS, classFor } = require('./db');
 const A = require('./auth');
+const RESET_MS = 30 * 60000;
 const audit = (req, action, detail = '') => { try { db.prepare('INSERT INTO audit(at,user_id,action,detail,ip) VALUES(?,?,?,?,?)').run(Date.now(), req.user ? req.user.id : null, action, String(detail).slice(0, 200), req.ip); } catch (_) {} };
 const MAGIC = [[/^application\/pdf$/, b => b.slice(0, 5).toString() === '%PDF-'], [/^image\/png$/, b => b.slice(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))],
   [/^image\/jpeg$/, b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff], [/^image\/gif$/, b => b.slice(0, 4).toString() === 'GIF8'],
@@ -76,6 +77,29 @@ api.post('/auth/login', wrap((req, res) => {
   const pwOk = A.verifyPassword(String(req.body.password || ''), u ? u.pass : DUMMY_HASH);
   if (!u || !pwOk) { audit({ ip: req.ip }, 'login_failed', email); bad('Email or password is incorrect', 401); }
   audit({ user: u, ip: req.ip }, 'login'); A.setSession(res, u); res.json({ user: A.publicUser(u) });
+}));
+api.post('/auth/forgot', wrap(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (A.limited('forgot' + req.ip, 5, 600000)) bad('Too many requests. Try again later.', 429);
+  const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (u) {
+    const token = crypto.randomBytes(32).toString('hex');
+    db.prepare('INSERT INTO password_resets(user_id,token_hash,expires,created) VALUES(?,?,?,?)').run(u.id, A.hashToken(token), Date.now() + RESET_MS, Date.now());
+    const link = `${req.protocol}://${req.get('host')}/#/reset-password?token=${token}`;
+    const emailed = await A.sendResetEmail(u.email, link);
+    audit({ user: u, ip: req.ip }, 'password_reset_requested');
+    return res.json({ ok: true, devLink: emailed ? undefined : link });
+  }
+  res.json({ ok: true });
+}));
+api.post('/auth/reset', wrap((req, res) => {
+  const token = String(req.body.token || ''), pw = str(req.body.password, 8, 100, 'Password');
+  const row = db.prepare('SELECT * FROM password_resets WHERE token_hash = ? AND used = 0 AND expires > ?').get(A.hashToken(token), Date.now());
+  if (!row) bad('This reset link is invalid or has expired. Request a new one.', 400);
+  db.prepare('UPDATE users SET pass = ?, tv = tv + 1 WHERE id = ?').run(A.hashPassword(pw), row.user_id);
+  db.prepare('UPDATE password_resets SET used = 1 WHERE id = ?').run(row.id);
+  audit({ user: { id: row.user_id }, ip: req.ip }, 'password_reset_done');
+  res.json({ ok: true });
 }));
 api.post('/auth/logout', (req, res) => {
   const u = A.userFromCookie(req.headers.cookie);

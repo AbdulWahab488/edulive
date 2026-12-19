@@ -56,7 +56,7 @@ npm run seed     # optional: demo teacher, students, class and data
 npm start        # http://localhost:3000
 ```
 
-Demo accounts (after `npm run seed`), password `password123` for all:
+If AUTO_SEED or `npm run seed` created demo accounts, password `password123` for all (the login page no longer shows this, so remove demo data before giving the link to anyone else):
 
 | Role | Email |
 |---|---|
@@ -83,6 +83,10 @@ server/   db.js (schema)  auth.js  routes.js (REST)  live.js (sockets)  seed.js 
 public/   index.html  css/style.css  js/{app,live,api,ui}.js  fonts/
 test/     api.test.js
 ```
+
+## Forgot password
+
+A user can reset their password from the login page. If `SMTP_HOST` (and optionally `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`) is set, the reset link is emailed. Without SMTP configured, the link is printed to the server console/logs instead (and returned to the browser console on that one request, for easy local testing) — check your host's logs to get it. The link expires in 30 minutes and can only be used once; using it signs the user out everywhere else.
 
 ## Security
 

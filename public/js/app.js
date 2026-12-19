@@ -3,11 +3,13 @@ import { h, html, $, $$, toast, initial, time, date, dateTime, clock, icon } fro
 import { live, getSocket } from './live.js';
 
 const root = $('#root');
-let user = null, demo = false, needCode = false, noteCount = 0, wired = false, classes = [], ticker = null, token = 0, authMode = 'login', tabNow = 'dashboard';
+let user = null, demo = false, needCode = false, noteCount = 0, wired = false, classes = [], ticker = null, token = 0, authMode = 'login', tabNow = 'dashboard', resetToken = null;
 
 /* ---------- boot + routing ---------- */
 (async function boot() {
   try { user = (await api('/me')).user; const cfg = await api('/config'); demo = cfg.demo; needCode = cfg.teacherCode; } catch (_) {}
+  const m = location.hash.match(/^#\/reset-password\?token=([^&]+)/);
+  if (m && !user) { authMode = 'reset'; resetToken = decodeURIComponent(m[1]); }
   window.addEventListener('hashchange', route);
   route();
 })();
@@ -16,6 +18,8 @@ function cleanup() { live.unmount(); clearInterval(ticker); }
 
 async function route() {
   cleanup();
+  const rm = location.hash.match(/^#\/reset-password\?token=([^&]+)/);
+  if (rm) { authMode = 'reset'; resetToken = decodeURIComponent(rm[1]); }
   if (!user) return renderAuth();
   const my = ++token;
   try { classes = (await api('/classes')).classes; } catch (e) { if (e.status === 401) { user = null; return renderAuth(); } throw e; }
@@ -47,24 +51,39 @@ function shell(c, tab) {
 }
 
 /* ---------- auth ---------- */
+const pwField = (name, label, auto, extra) => h`<label>${label}<span class="pwwrap"><input name="${name}" type="password" autocomplete="${auto}" required ${extra || ''}><button type="button" class="pweye" data-act="togglePw" aria-label="Show password">${icon('eye')}</button></span></label>`;
+
 function renderAuth() {
   document.title = 'Sign in | EduLive';
-  const reg = authMode === 'register';
-  root.innerHTML = html(h`<div class="auth"><section class="auth-art"><div class="logo"><b>E</b>EduLive</div>
-    <div><h1>Your classroom, wherever you are.</h1><p>Live video classes, automatic attendance, quizzes and assignments in one calm place.</p></div>
-    <p>Built for universities and schools.</p></section>
-    <section class="auth-form"><div class="auth-card">
-      <div class="tabs" role="tablist"><button role="tab" data-act="mode" data-mode="login" aria-selected="${String(!reg)}">Sign in</button><button role="tab" data-act="mode" data-mode="register" aria-selected="${String(reg)}">Create account</button></div>
+  const mode = authMode;
+  let body;
+  if (mode === 'forgot') {
+    body = h`<form class="form" data-form="forgot"><h3 style="margin:0">Reset your password</h3><p class="mut" style="margin:0 0 4px">Enter your account email. If it exists, we will send a reset link.</p>
+      <label>Email<input name="email" type="email" autocomplete="email" required></label>
+      <button class="btn">Send reset link</button><button type="button" class="btn line" data-act="mode" data-mode="login">Back to sign in</button></form>`;
+  } else if (mode === 'reset') {
+    body = h`<form class="form" data-form="reset"><h3 style="margin:0">Choose a new password</h3>
+      ${pwField('password', 'New password', 'new-password', 'minlength="8"')}<small class="mut" style="margin-top:-8px">At least 8 characters.</small>
+      <button class="btn">Set new password</button></form>`;
+  } else {
+    const reg = mode === 'register';
+    body = h`<div class="tabs" role="tablist"><button role="tab" data-act="mode" data-mode="login" aria-selected="${String(!reg)}">Sign in</button><button role="tab" data-act="mode" data-mode="register" aria-selected="${String(reg)}">Create account</button></div>
       <form class="form" data-form="${reg ? 'register' : 'login'}">
         ${reg && h`<label>Full name<input name="name" autocomplete="name" required minlength="2" maxlength="60"></label>`}
         <label>Email<input name="email" type="email" autocomplete="email" required></label>
-        <label>Password<input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required minlength="${reg ? 8 : 1}">${reg && h`<small class="mut">At least 8 characters.</small>`}</label>
+        ${pwField('password', 'Password', reg ? 'new-password' : 'current-password', reg ? 'minlength="8"' : '')}
+        ${reg && h`<small class="mut" style="margin-top:-8px">At least 8 characters.</small>`}
+        ${!reg && h`<button type="button" class="linklike" data-act="mode" data-mode="forgot">Forgot password?</button>`}
         ${reg && h`<label>I am a<select name="role"><option value="student">Student</option><option value="teacher">Teacher</option></select></label>`}
         ${reg && needCode && h`<label>Teacher access code<input name="teacherCode" autocomplete="off"><small class="mut">Only needed if you sign up as a teacher.</small></label>`}
         ${reg && h`<input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px">`}
         <button class="btn">${reg ? 'Create account' : 'Sign in'}</button>
-      </form>
-      ${demo && !reg && h`<div class="card" style="margin:0"><h3>Try the demo</h3><p class="mut" style="margin:6px 0 0">Teacher: teacher@edulive.test<br>Student: ayesha@edulive.test<br>Password for both: password123</p></div>`}</div></section></div>`);
+      </form>`;
+  }
+  root.innerHTML = html(h`<div class="auth"><section class="auth-art"><div class="logo"><b>E</b>EduLive</div>
+    <div><h1>Your classroom, wherever you are.</h1><p>Live video classes, automatic attendance, quizzes and assignments in one calm place.</p></div>
+    <p>Built for universities and schools.</p></section>
+    <section class="auth-form"><div class="auth-card">${body}</div></section></div>`);
 }
 
 /* ---------- views ---------- */
@@ -214,6 +233,17 @@ const val = (f, n) => f.elements[n].value.trim();
 const forms = {
   async login(f) { user = (await api('/auth/login', { method: 'POST', body: { email: val(f, 'email'), password: f.elements.password.value } })).user; location.hash = '#/classes'; route(); },
   async register(f) { user = (await api('/auth/register', { method: 'POST', body: { name: val(f, 'name'), email: val(f, 'email'), password: f.elements.password.value, role: f.elements.role.value, teacherCode: f.elements.teacherCode ? f.elements.teacherCode.value : '', website: f.elements.website.value } })).user; location.hash = '#/classes'; route(); },
+  async forgot(f) {
+    const r = await api('/auth/forgot', { method: 'POST', body: { email: val(f, 'email') } });
+    toast(r.devLink ? 'No email server is configured here, so the reset link was printed to the server console/logs.' : 'If that email exists, a reset link has been sent.');
+    if (r.devLink) console.log('Password reset link:', r.devLink);
+    authMode = 'login'; renderAuth();
+  },
+  async reset(f) {
+    await api('/auth/reset', { method: 'POST', body: { token: resetToken, password: f.elements.password.value } });
+    resetToken = null; authMode = 'login'; renderAuth(); location.hash = '';
+    toast('Password updated. Sign in with your new password.');
+  },
   async createClass(f) { const r = await api('/classes', { method: 'POST', body: { title: val(f, 'title') } }); toast(`Class created. Student code: ${r.code}`); location.hash = `#/c/${r.id}/dashboard`; },
   async joinClass(f) { const r = await api('/classes/join', { method: 'POST', body: { code: val(f, 'code') } }); toast('You joined the class'); location.hash = `#/c/${r.id}/dashboard`; },
   async newQuiz(f) {
@@ -240,6 +270,7 @@ document.addEventListener('submit', async e => {
 
 const acts = {
   mode: b => { authMode = b.dataset.mode; renderAuth(); },
+  togglePw: b => { const i = b.previousElementSibling, show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); b.innerHTML = html(icon(show ? 'eyeoff' : 'eye')); },
   seek: b => { const v = $('#rv' + b.dataset.rec); if (v) { v.currentTime = +b.dataset.t; v.play().catch(() => {}); v.scrollIntoView({ block: 'center', behavior: 'smooth' }); } },
   async delRec(b) { if (confirm('Delete this recording?')) { await api(`/recordings/${b.dataset.id}`, { method: 'DELETE' }); toast('Recording deleted'); route(); } },
   leaveLive: () => live.leave(),

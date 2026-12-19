@@ -1,5 +1,7 @@
 'use strict';
 const crypto = require('crypto');
+let mailer = null;
+try { if (process.env.SMTP_HOST) { const nodemailer = require('nodemailer'); mailer = nodemailer.createTransport({ host: process.env.SMTP_HOST, port: +(process.env.SMTP_PORT || 587), secure: process.env.SMTP_PORT === '465', auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined }); } } catch (_) {}
 const fs = require('fs');
 const path = require('path');
 const jwt = require('jsonwebtoken');
@@ -70,4 +72,10 @@ setInterval(() => { const t = Date.now(); tries.forEach((l, k) => { if (!l.lengt
 // Reject cross-site writes and WebSocket handshakes: the Origin header must match our own host.
 function sameOrigin(origin, host) { if (!origin) return true; try { return new URL(origin).host === host; } catch (_) { return false; } }
 
-module.exports = { limited, sameOrigin, COOKIE, hashPassword, verifyPassword, publicUser, userFromCookie, setSession, requireAuth, requireTeacher, loginLimited };
+const hashToken = t => crypto.createHash('sha256').update(t).digest('hex');
+async function sendResetEmail(to, link) {
+  if (mailer) { await mailer.sendMail({ from: process.env.SMTP_FROM || 'EduLive <no-reply@edulive.local>', to, subject: 'Reset your EduLive password', text: `Reset your password: ${link}\nThis link expires in 30 minutes. If you did not request this, ignore this email.` }); return true; }
+  console.log(`[EduLive] Password reset link for ${to}: ${link}`); // no SMTP configured: link goes to the server log instead
+  return false;
+}
+module.exports = { limited, sameOrigin, hashToken, sendResetEmail, COOKIE, hashPassword, verifyPassword, publicUser, userFromCookie, setSession, requireAuth, requireTeacher, loginLimited };
